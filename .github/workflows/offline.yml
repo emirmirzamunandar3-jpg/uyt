@@ -1,0 +1,45 @@
+name: Paket Offline
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/offline.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Buat paket offline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p work/layardua-offline
+          cd work
+          TAG=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -p '*.deb' -D layardua-offline
+          cat > layardua-offline/pasang.sh <<'SH'
+          #!/bin/sh
+          set -e
+          D=$(dirname "$(readlink -f "$0")")
+          T=$(mktemp -d)
+          mkdir -p "$T/repo" "$T/lists/partial"
+          cp "$D"/*.deb "$D"/Packages "$T/repo/"
+          chmod -R 755 "$T"
+          echo "deb [trusted=yes] file:$T/repo ./" > "$T/local.list"
+          O="-o Dir::Etc::sourcelist=$T/local.list -o Dir::Etc::sourceparts=- -o Dir::State::lists=$T/lists -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache="
+          apt-get $O update
+          apt-get $O install --no-install-recommends layardua
+          rm -rf "$T"
+          SH
+          docker run --rm -v "$PWD/layardua-offline:/out" debian:13 sh -ec '
+            apt-get update -qq
+            apt-get install -y -qq --download-only --no-install-recommends -o APT::Keep-Downloaded-Packages=true adb python3-xlib
+            cp /var/cache/apt/archives/*.deb /out/
+            apt-get install -y -qq apt-utils >/dev/null
+            cd /out && apt-ftparchive packages . > Packages'
+          zip -qr layardua-offline.zip layardua-offline
+          gh release upload "$TAG" layardua-offline.zip --repo "$GITHUB_REPOSITORY" --clobber

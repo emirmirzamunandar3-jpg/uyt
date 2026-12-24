@@ -44,4 +44,23 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/out/LayarDua-Android-1.0.${BUILD_NUMBER}.apk"
 
       - name: Build paket Debian
-        run: sh "$RUNNER_TEMP/src
+        run: sh "$RUNNER_TEMP/src/layardua/linux/build-deb.sh" "1.0.${{ github.run_number }}" "$RUNNER_TEMP/out"
+
+      - name: Uji pasang di Debian 13
+        run: |
+          docker run --rm -v "$RUNNER_TEMP/out:/out" debian:13 sh -c \
+            'apt-get update -qq && apt-get install -y -qq /out/*.deb >/dev/null && python3 /usr/lib/layardua/engine.py --help'
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: LayarDua
+          path: ${{ runner.temp }}/out/*
+
+      - name: Buat Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v1.0.${{ github.run_number }}" "$RUNNER_TEMP"/out/* \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "LayarDua 1.0.${{ github.run_number }}" \
+            --notes "APK untuk HP Android, file .deb untuk Debian 13. Offline, USB atau WiFi."
